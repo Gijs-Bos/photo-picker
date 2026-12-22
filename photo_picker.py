@@ -71,6 +71,21 @@ def clean(path):
     return isinstance(path, str) and os.path.isabs(path) and os.path.normpath(path) == path
 
 
+def is_uploads(d):
+    return os.path.basename(d).lower() == UPLOADS and d != STATE["root"]
+
+
+def uploads_dir(d):
+    """The uploads folder of d, reusing an existing one that is spelled Uploads or UPLOADS."""
+    try:
+        for name in sorted(os.listdir(d), reverse=True):
+            if name.lower() == UPLOADS and os.path.isdir(os.path.join(d, name)):
+                return os.path.join(d, name)
+    except OSError:
+        pass
+    return os.path.join(d, UPLOADS)
+
+
 def natural(s):
     return [(0, int(p), "") if p.isdigit() and p.isascii() else (1, 0, p) for p in re.split(r"([0-9]+)", s.lower())]
 
@@ -94,8 +109,8 @@ class Scan:
         for d, subs, files in os.walk(root, onerror=self._error):
             if gen != self.gen:
                 return
-            subs[:] = sorted((s for s in subs if not s.startswith(".") and s.lower() != UPLOADS
-                              and not SKIP_DIR.search(s)), key=natural)
+            subs[:] = [] if is_uploads(d) else sorted(
+                (s for s in subs if not s.startswith(".") and not SKIP_DIR.search(s)), key=natural)
             n = sum(map(is_photo, files))
             if n:
                 with LOCK:
@@ -121,9 +136,18 @@ def list_folder(d):
 
 def uploads_count(d):
     try:
-        return sum(map(is_photo, os.listdir(os.path.join(d, UPLOADS))))
+        return sum(map(is_photo, os.listdir(uploads_dir(d))))
     except OSError:
         return 0
+
+
+def recount_uploads(dirs):
+    for d in dirs:
+        n = uploads_count(os.path.dirname(d))
+        if n and inside(d, STATE["root"]):
+            SCAN.counts[d] = n
+        else:
+            SCAN.counts.pop(d, None)
 
 
 # -------------------------------------------------------------- thumbnails
@@ -206,7 +230,7 @@ def free_name(folder, name, taken):
 
 def move(paths):
     with LOCK:
-        plan, missing, failed, taken = [], [], [], {}
+        plan, missing, failed, taken, targets = [], [], [], {}, {}
         for p in dict.fromkeys(paths):
             if p not in SELECTED:
                 continue
@@ -215,7 +239,8 @@ def move(paths):
                 if os.path.isdir(os.path.dirname(p)):  # really gone, not just an unplugged drive
                     SELECTED.pop(p)
                 continue
-            folder = os.path.join(os.path.dirname(p), UPLOADS)
+            folder = targets.setdefault(os.path.dirname(p), None) or uploads_dir(os.path.dirname(p))
+            targets[os.path.dirname(p)] = folder
             plan.append([p, free_name(folder, os.path.basename(p), taken.setdefault(folder, set()))])
         moved = []
         if plan:
@@ -239,6 +264,7 @@ def move(paths):
             if not moved:
                 HISTORY.remove(batch)
             save("moves.json", HISTORY)
+            recount_uploads({os.path.dirname(dst) for _, dst in moved})
         save_state()
         return {"moved": len(moved), "folders": len({os.path.dirname(d) for _, d in moved}),
                 "missing": len(missing), "failed": failed}
@@ -272,6 +298,7 @@ def undo():
                 os.rmdir(d)  # only succeeds when the folder is empty
             except OSError:
                 pass
+        recount_uploads({os.path.dirname(dst) for _, dst in batch["items"]})
         if left and restored:
             batch["items"] = left
         elif not left:
@@ -384,7 +411,8 @@ class Handler(BaseHTTPRequestHandler):
                     for p in d["paths"]:
                         if not d["on"]:
                             SELECTED.pop(p, None)
-                        elif clean(p) and is_photo(os.path.basename(p)) and inside(p, STATE["root"]):
+                        elif clean(p) and is_photo(os.path.basename(p)) and inside(p, STATE["root"]) \
+                                and not is_uploads(os.path.dirname(p)):
                             SELECTED[p] = None
                     save_state()
                 return self.reply({"ok": True})
@@ -416,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                     SCAN.start(STATE["root"])
                 return self.reply({"ok": True})
             if act == "/api/reveal":
-                p = os.path.join(d["path"], UPLOADS)
+                p = d["path"]
                 if clean(p) and inside(p, STATE["root"]) and os.path.isdir(p):
                     subprocess.run(["open", p])
                 return self.reply({"ok": True})
@@ -441,7 +469,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .row{display:flex;gap:6px;align-items:center;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap}
 .row:hover{background:#2e3134}.row.on{background:#40464c}.row .n{flex:1;overflow:hidden;text-overflow:ellipsis}
 .row .c{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}.row .s{background:var(--pick);color:#231a05;border-radius:9px;padding:0 7px;font-size:12px;font-weight:600}
-.row.done .n{color:var(--dim)}.tw{width:14px;color:var(--dim);text-align:center;flex:none}
+.row.done .n{color:var(--dim)}.row.up .n{color:var(--pick)}.up .tick{display:none}.tw{width:14px;color:var(--dim);text-align:center;flex:none}
 #scan{padding:8px 12px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
 #top,#bar{display:flex;gap:10px;align-items:center;padding:10px 14px;min-width:0}
 #top{border-bottom:1px solid var(--line)}#bar{border-top:1px solid var(--line)}
@@ -484,6 +512,7 @@ const post=async(u,b)=>{const r=await fetch(u,{method:"POST",headers:{"X-Token":
 const src=(f,s)=>`/img?s=${s}&p=${encodeURIComponent(f.p)}&v=${f.v||0}&t=${T}`;
 let tt;function toast(m){$("toast").textContent=m;$("toast").style.display="block";clearTimeout(tt);tt=setTimeout(()=>$("toast").style.display="none",4500)}
 const fail=e=>toast(e instanceof TypeError?"Photo Picker is no longer running. Start it again, your selection is saved.":"That did not work: "+e.message);
+const isUp=p=>base(p).toLowerCase()==="uploads"&&p!==S.root;
 const plural=(n,w)=>n.toLocaleString("en")+" "+w+(n===1?"":"s");
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 
@@ -491,10 +520,10 @@ async function loadTree(first){
   const j=await get("/api/tree");S=j;
   if(first){sel=new Set(j.selected);done=new Set(j.done);Object.assign(prefs,j.prefs);applyPrefs()}
   $("root").textContent=j.root?base(j.root)||j.root:"No folder chosen";$("root").title=j.root||"";
-  const tot=j.folders.reduce((a,f)=>a+f[1],0);
-  $("scan").textContent=!j.root?"":!j.ok?"This folder is not available. Is the drive connected?":(j.running?"Scanning: ":"")+plural(tot,"photo")+" in "+plural(j.folders.length,"folder")+(j.errors?". "+plural(j.errors,"folder")+" could not be read":"");
+  const own=j.folders.filter(f=>!isUp(f[0])),sum=l=>l.reduce((a,f)=>a+f[1],0),tot=sum(own),ups=sum(j.folders)-tot;
+  $("scan").textContent=!j.root?"":!j.ok?"This folder is not available. Is the drive connected?":(j.running?"Scanning: ":"")+plural(tot,"photo")+" in "+plural(own.length,"folder")+(ups?", "+ups.toLocaleString("en")+" in uploads":"")+(j.errors?". "+plural(j.errors,"folder")+" could not be read":"");
   drawTree();drawBar();
-  if(!folder&&!review&&j.folders.length){const has=j.last&&j.folders.some(f=>f[0]===j.last);if(has)open_(j.last);else if(!j.running||!j.last)open_(j.folders[0][0])}
+  if(!folder&&!review&&j.folders.length){const has=j.last&&j.folders.some(f=>f[0]===j.last);if(has)open_(j.last);else if(!j.running||!j.last)open_((own[0]||j.folders[0])[0])}
   if(!folder&&!review)emptyState();
   if(j.running)setTimeout(()=>loadTree().catch(fail),700);
 }
@@ -516,7 +545,7 @@ function drawTree(){
   const out=document.createDocumentFragment();
   const deep=x=>(picked[x.p]||0)+x.kids.reduce((a,k)=>a+deep(k),0);
   const draw=(x,d)=>{
-    const r=el("div","row"+(x.p===folder&&!review?" on":"")+(done.has(x.p)?" done":""));r.style.paddingLeft=6+d*14+"px";r.title=x.p;
+    const r=el("div","row"+(x.p===folder&&!review?" on":"")+(done.has(x.p)?" done":"")+(isUp(x.p)?" up":""));r.style.paddingLeft=6+d*14+"px";r.title=x.p;
     const closed=shut.has(x.p),tw=el("span","tw",x.kids.length?(closed?"▸":"▾"):"");
     const tog=()=>{closed?shut.delete(x.p):shut.add(x.p);drawTree()};
     tw.onclick=e=>{if(x.kids.length){e.stopPropagation();tog()}};
@@ -538,12 +567,14 @@ async function open_(p,keep){
   const was=keep&&files[cur]?cur:0;review=false;folder=p;files=j.files;sortFiles();
   const e=S.folders.find(f=>f[0]===p);if(e)e[1]=files.length;
   $("title").textContent=base(p)||p;$("title").title=p;$("info").textContent=plural(files.length,"photo");
-  $("reveal").hidden=!j.uploads;$("reveal").textContent=j.uploads+" in uploads";
+  const up=isUp(p);document.body.classList.toggle("up",up);
+  $("title").textContent=up?base(dir(p))+" / "+base(p):base(p)||p;
+  $("reveal").hidden=!up&&!j.uploads;$("reveal").textContent=up?"Show in Finder":j.uploads+" in uploads";
   showGrid(Math.min(was,Math.max(0,files.length-1)));drawTree();drawBar();
   document.querySelector(".row.on")?.scrollIntoView({block:"nearest"});
 }
 function openReview(){
-  loadNo++;review=true;files=[...sel].map(p=>({p,m:0}));$("title").textContent="Selected photos";$("title").title="";$("info").textContent=plural(files.length,"photo");$("reveal").hidden=true;
+  loadNo++;review=true;document.body.classList.remove("up");files=[...sel].map(p=>({p,m:0}));$("title").textContent="Selected photos";$("title").title="";$("info").textContent=plural(files.length,"photo");$("reveal").hidden=true;
   showGrid(0);drawTree();drawBar();
 }
 const cmp=new Intl.Collator("en",{numeric:true,sensitivity:"base"}).compare;
@@ -565,6 +596,7 @@ function focus(i,extend){
 function paint(){cells.forEach((c,i)=>{c.classList.toggle("sel",sel.has(files[i].p));c.classList.toggle("cur",i===cur);c.classList.toggle("hl",hl.has(i)&&hl.size>1)})}
 let queue=Promise.resolve();
 function toggle(ix){
+  if(!review&&folder&&isUp(folder))return toast("These photos are already in uploads");
   const ps=ix.map(i=>files[i].p);if(!ps.length)return;const on=ps.some(p=>!sel.has(p));
   ps.forEach(p=>on?sel.add(p):sel.delete(p));paint();if(view)paintView();drawTree();drawBar();
   queue=queue.then(()=>post("/api/select",{paths:ps,on})).catch(fail);
@@ -595,8 +627,8 @@ function step(d){const k=view.k+d;if(k>=0&&k<view.ix.length){view.k=k;paintView(
 function resize(d){const n=Math.max(1,Math.min(12,view.ix.length+d)),i=view.ix[view.k];let s=n<view.ix.length?(n===1?i:view.ix[0]):view.ix[0];s=Math.max(0,Math.min(s,files.length-n));view.ix=run(s,n);view.n=n;view.k=Math.max(0,view.ix.indexOf(i));zoomFrom=null;drawView()}
 
 async function nextFolder(){
-  if(!folder||review)return;done.add(folder);await post("/api/done",{path:folder,on:true}).catch(fail);
-  const l=S.folders.filter(f=>f[1]>0||f[0]===folder),i=l.findIndex(f=>f[0]===folder),n=[...l.slice(i+1),...l.slice(0,i)].find(f=>!done.has(f[0]));
+  if(!folder||review)return;if(!isUp(folder)){done.add(folder);await post("/api/done",{path:folder,on:true}).catch(fail)}
+  const l=S.folders.filter(f=>f[0]===folder||f[1]>0&&!isUp(f[0])),i=l.findIndex(f=>f[0]===folder),n=[...l.slice(i+1),...l.slice(0,i)].find(f=>!done.has(f[0])&&!isUp(f[0]));
   if(n)open_(n[0]);else{drawTree();toast("All folders are done")}
 }
 function askMove(){
@@ -607,7 +639,7 @@ function askMove(){
   const go=btn("Move "+plural(sel.size,"photo"),"main",()=>doMove([...sel]));bs.append(go);
   d.replaceChildren(el("h2","","Move "+plural(sel.size,"photo")+" to uploads?"),el("div","dim","Each photo goes into an uploads folder inside its own folder. You can undo this."),ul,bs);d.showModal();go.focus();
 }
-async function refresh(){if(review){review=false}const p=folder;sel=new Set((await get("/api/tree")).selected);await loadTree();if(p)await open_(p,1)}
+async function refresh(){if(review){review=false}const p=folder;sel=new Set((await get("/api/tree")).selected);await loadTree();if(p)await open_(isUp(p)&&!S.folders.some(f=>f[0]===p)?dir(p):p,1)}
 async function doMove(ps){
   if(busy)return;busy=true;$("move").disabled=true;
   try{await queue;const r=await post("/api/move",{paths:ps});await refresh();
@@ -627,7 +659,7 @@ function applyPrefs(){document.documentElement.style.setProperty("--cell",prefs.
 const savePrefs=()=>post("/api/prefs",prefs).catch(fail);
 $("choose").onclick=choose;$("move").onclick=askMove;$("undo").onclick=doUndo;$("vclose").onclick=()=>closeView();
 $("review").onclick=()=>review?(folder?open_(folder):(review=false,files=[],showGrid(0),drawBar())):openReview();
-$("reveal").onclick=()=>post("/api/reveal",{path:folder}).catch(fail);
+$("reveal").onclick=()=>{if(isUp(folder))return post("/api/reveal",{path:folder}).catch(fail);const u=S.folders.find(f=>isUp(f[0])&&dir(f[0])===folder);u?(shut.delete(folder),open_(u[0])):post("/api/rescan").then(()=>loadTree()).catch(fail)};
 $("size").oninput=e=>{prefs.cell=+e.target.value;applyPrefs();cells[cur]?.scrollIntoView({block:"nearest"})};$("size").onchange=e=>{savePrefs();e.target.blur()};
 $("sort").onchange=e=>{prefs.sort=e.target.value;savePrefs();e.target.blur();sortFiles();showGrid(0)};
 addEventListener("resize",()=>view&&drawView());
