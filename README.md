@@ -39,6 +39,7 @@ After that you can also double-click `Photo Picker.command`. If you downloaded t
 | Shift + arrows, Shift-click, Cmd-click | Highlight several photos |
 | Enter | Preview what is highlighted |
 | D | Mark the folder as done, go to the next one |
+| M | Move the selected photos to `uploads` (asks first) |
 
 | Preview | |
 |---|---|
@@ -47,6 +48,7 @@ After that you can also double-click `Photo Picker.command`. If you downloaded t
 | Shift + left / right | Skip a whole set |
 | + / - | Show more or fewer photos at once |
 | Enter | Zoom in on one photo and back |
+| M | Move the selected photos to `uploads` (asks first) |
 | Esc | Back to the grid |
 
 ## Your photos

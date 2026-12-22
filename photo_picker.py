@@ -472,8 +472,8 @@ dialog h2{margin:0 0 8px;font-size:18px}dialog ul{max-height:36vh;overflow:auto;
 <label class="dim">Sort <select id="sort"><option value="name">Name</option><option value="date">File date</option></select></label>
 <label class="dim">Size <input id="size" type="range" min="120" max="460" step="10"></label></div>
 <div id="wrap"><div id="grid"></div><div id="empty" hidden></div></div>
-<div id="bar"><span id="count"></span><button id="review">Show selected</button><span id="keys"><kbd>space</kbd> select <kbd>enter</kbd> preview <kbd>shift</kbd>+arrows highlight several <kbd>D</kbd> folder done, next</span><span class="sp"></span><button id="undo">Undo last move</button><button id="move" class="main">Move to uploads</button></div>
-<div id="view"><div id="set"></div><div id="vbar"><span id="vname"></span><span class="sp"></span><span class="dim"><kbd>space</kbd> select &nbsp;<kbd>&larr;</kbd> <kbd>&rarr;</kbd> continue &nbsp;<kbd>shift</kbd>+<kbd>&rarr;</kbd> next set &nbsp;<kbd>+</kbd> <kbd>-</kbd> pictures at once &nbsp;<kbd>enter</kbd> zoom &nbsp;<kbd>esc</kbd> back</span><button id="vclose">Back</button></div></div>
+<div id="bar"><span id="count"></span><button id="review">Show selected</button><span id="keys"><kbd>space</kbd> select <kbd>enter</kbd> preview <kbd>shift</kbd>+arrows highlight several <kbd>D</kbd> folder done, next</span><span class="sp"></span><button id="undo">Undo last move</button><button id="move" class="main">Move to uploads (M)</button></div>
+<div id="view"><div id="set"></div><div id="vbar"><span id="vname"></span><span class="sp"></span><span class="dim"><kbd>space</kbd> select &nbsp;<kbd>&larr;</kbd> <kbd>&rarr;</kbd> continue &nbsp;<kbd>shift</kbd>+<kbd>&rarr;</kbd> next set &nbsp;<kbd>+</kbd> <kbd>-</kbd> pictures at once &nbsp;<kbd>enter</kbd> zoom &nbsp;<kbd>M</kbd> move &nbsp;<kbd>esc</kbd> back</span><button id="vclose">Back</button></div></div>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <script>
 const T="__TOKEN__",$=id=>document.getElementById(id),base=p=>p.slice(p.lastIndexOf("/")+1),dir=p=>p.slice(0,p.lastIndexOf("/"))||"/";
@@ -639,6 +639,7 @@ addEventListener("keydown",e=>{
   if(b&&(b.classList.contains("tick")||e.key.startsWith("Arrow")))b.blur();
   else if(b&&(e.key===" "||e.key==="Enter"))return;
   const k=e.key;let hit=true;
+  if(k==="m"||k==="M"){e.preventDefault();if(e.repeat||busy)return;if(!sel.size)return toast("Nothing selected yet");if(view){zoomFrom=null;closeView()}return askMove()}
   if(view){
     if(k===" "){if(!e.repeat)toggle([view.ix[view.k]])}
     else if(k==="ArrowRight")e.shiftKey?jump(1):step(1);else if(k==="ArrowLeft")e.shiftKey?jump(-1):step(-1);
