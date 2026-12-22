@@ -12,6 +12,7 @@ I wanted to fill a digital photo frame from 10,000+ photos on an external drive.
 - Keeps your selection while you preview, change folders, or restart the tool.
 - Shows up to 12 photos side by side, so you can pick the best of a series.
 - Lets you mark folders as done and jump to the next one.
+- Shows how much you have processed: photos in finished folders, plus photos already in `uploads`.
 - Moves the selected photos from all folders at once. Each photo goes into an `uploads` folder inside its own folder.
 - Shows those `uploads` folders in the list, so you can check what is in them.
 - Can undo moves, also after a restart.

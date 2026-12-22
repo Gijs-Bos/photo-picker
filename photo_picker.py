@@ -473,7 +473,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .row:hover{background:#2e3134}.row.on{background:#40464c}.row .n{flex:1;overflow:hidden;text-overflow:ellipsis}
 .row .c{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}.row .s{background:var(--pick);color:#231a05;border-radius:9px;padding:0 7px;font-size:12px;font-weight:600}
 .row.done .n{color:var(--dim)}.row.up .n{color:var(--pick)}.up .tick{display:none}.tw{width:14px;color:var(--dim);text-align:center;flex:none}
-#scan{padding:8px 12px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
+#prog{padding:10px 12px 0;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}#ptext b{color:var(--text);font-size:15px}#pbar{height:6px;border-radius:3px;background:#3a3d40;margin-top:6px;overflow:hidden}#pbar i{display:block;height:100%;background:var(--pick)}
+#scan{padding:8px 12px;color:var(--dim);font-size:12px}
 #top,#bar{display:flex;gap:10px;align-items:center;padding:10px 14px;min-width:0}
 #top{border-bottom:1px solid var(--line)}#bar{border-top:1px solid var(--line)}
 #count{white-space:nowrap}#title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dim{color:var(--dim)}.sp{flex:1}
@@ -499,7 +500,7 @@ dialog h2{margin:0 0 8px;font-size:18px}dialog ul{max-height:36vh;overflow:auto;
 #menu{position:fixed;z-index:8;background:#34373a;border:1px solid #55595d;border-radius:8px;padding:4px;box-shadow:0 6px 20px #0008}#menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:6px 14px}#menu button:hover,#menu button:focus{background:#4b5157;outline:0}.row.ctx{box-shadow:inset 0 0 0 2px var(--focus)}
 #toast{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);background:#eceae6;color:#1b1c1e;padding:9px 16px;border-radius:8px;z-index:9;display:none;max-width:70vw}
 </style></head><body>
-<nav id="side"><header><span id="root"></span><button id="choose">Choose folder</button></header><div id="tree"></div><div id="scan"></div></nav>
+<nav id="side"><header><span id="root"></span><button id="choose">Choose folder</button></header><div id="tree"></div><div id="prog" hidden><div id="ptext"></div><div id="pbar" role="progressbar" aria-label="Photos processed" aria-valuemin="0" aria-valuemax="100"><i></i></div></div><div id="scan"></div></nav>
 <div id="top"><span id="title"></span><span id="info" class="dim"></span><button id="reveal" hidden></button><span class="sp"></span>
 <label class="dim">Sort <select id="sort"><option value="name">Name</option><option value="date">File date</option></select></label>
 <label class="dim">Size <input id="size" type="range" min="120" max="460" step="10"></label></div>
@@ -541,7 +542,17 @@ function emptyState(){
   else if(folder)b("No pictures left here","Pick another folder on the left, or press D for the next one.");
   else b("No pictures found","There are no photos in this folder or its subfolders.",1);
 }
+// processed = everything in a folder marked as done, plus every photo already moved to uploads
+function drawProgress(){
+  let all=0,ok=0;for(const[p,n]of S.folders){all+=n;if(isUp(p)||done.has(p))ok+=n}
+  $("prog").hidden=!S.root||!S.ok||S.running||!all;if(!all)return;
+  const x=ok/all*100,t=(ok&&x<.1?"<0.1":x<10?String(Math.floor(x*10)/10):Math.floor(x))+"%";   // rounds down, so 100% means all
+  $("ptext").replaceChildren(el("b","",t),` processed (${ok.toLocaleString("en")} of ${all.toLocaleString("en")})`);
+  $("ptext").title="Photos in folders you marked as done, plus photos already in uploads";
+  $("pbar").firstChild.style.width=x+"%";$("pbar").setAttribute("aria-valuenow",Math.floor(x));
+}
 function drawTree(){
+  drawProgress();
   const rootLen=S.root?S.root.replace(/\/$/,"").length:0,nodes=new Map,picked={};
   for(const p of sel)picked[dir(p)]=(picked[dir(p)]||0)+1;
   const add=(p,n)=>{if(!nodes.has(p))nodes.set(p,{p,n:0,kids:[]});const x=nodes.get(p);if(n!=null)x.n=n;return x};
