@@ -445,8 +445,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"ok": True})
             if act == "/api/reveal":
                 p = d["path"]
-                if clean(p) and inside(p, STATE["root"]) and os.path.isdir(p):
-                    subprocess.run(["open", p])
+                if not clean(p) or not inside(p, STATE["root"]):
+                    return self.reply({"error": "outside the chosen folder"}, code=403)
+                if not os.path.isdir(p):
+                    return self.reply({"error": "this folder is not available"}, code=404)
+                subprocess.run(["open", "-a", "Finder", p])
                 return self.reply({"ok": True})
         except (OSError, KeyError, TypeError, ValueError) as e:
             return self.reply({"error": str(e)}, code=400)
@@ -493,6 +496,7 @@ kbd{font:12px ui-monospace,monospace;background:#34373a;border-radius:4px;paddin
 #keys{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden}
 dialog{background:var(--side);color:var(--text);border:1px solid #484c50;border-radius:12px;padding:20px;width:480px;max-width:90vw}dialog::backdrop{background:#000a}
 dialog h2{margin:0 0 8px;font-size:18px}dialog ul{max-height:36vh;overflow:auto;padding-left:18px}dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#menu{position:fixed;z-index:8;background:#34373a;border:1px solid #55595d;border-radius:8px;padding:4px;box-shadow:0 6px 20px #0008}#menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:6px 14px}#menu button:hover,#menu button:focus{background:#4b5157;outline:0}.row.ctx{box-shadow:inset 0 0 0 2px var(--focus)}
 #toast{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);background:#eceae6;color:#1b1c1e;padding:9px 16px;border-radius:8px;z-index:9;display:none;max-width:70vw}
 </style></head><body>
 <nav id="side"><header><span id="root"></span><button id="choose">Choose folder</button></header><div id="tree"></div><div id="scan"></div></nav>
@@ -502,7 +506,7 @@ dialog h2{margin:0 0 8px;font-size:18px}dialog ul{max-height:36vh;overflow:auto;
 <div id="wrap"><div id="grid"></div><div id="empty" hidden></div></div>
 <div id="bar"><span id="count"></span><button id="review">Show selected</button><span id="keys"><kbd>space</kbd> select <kbd>enter</kbd> preview <kbd>shift</kbd>+arrows highlight several <kbd>D</kbd> folder done, next</span><span class="sp"></span><button id="undo">Undo last move</button><button id="move" class="main">Move to uploads (M)</button></div>
 <div id="view"><div id="set"></div><div id="vbar"><span id="vname"></span><span class="sp"></span><span class="dim"><kbd>space</kbd> select &nbsp;<kbd>&larr;</kbd> <kbd>&rarr;</kbd> continue &nbsp;<kbd>shift</kbd>+<kbd>&rarr;</kbd> next set &nbsp;<kbd>+</kbd> <kbd>-</kbd> pictures at once &nbsp;<kbd>enter</kbd> zoom &nbsp;<kbd>M</kbd> move &nbsp;<kbd>esc</kbd> back</span><button id="vclose">Back</button></div></div>
-<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<dialog id="dlg"></dialog><div id="menu" role="menu" hidden><button role="menuitem">Open in Finder</button></div><div id="toast" role="status"></div>
 <script>
 const T="__TOKEN__",$=id=>document.getElementById(id),base=p=>p.slice(p.lastIndexOf("/")+1),dir=p=>p.slice(0,p.lastIndexOf("/"))||"/";
 let S={root:null,folders:[],undo:0},sel=new Set,done=new Set,prefs={cell:210,sort:"name"},shut=new Set;
@@ -545,7 +549,7 @@ function drawTree(){
   const out=document.createDocumentFragment();
   const deep=x=>(picked[x.p]||0)+x.kids.reduce((a,k)=>a+deep(k),0);
   const draw=(x,d)=>{
-    const r=el("div","row"+(x.p===folder&&!review?" on":"")+(done.has(x.p)?" done":"")+(isUp(x.p)?" up":""));r.style.paddingLeft=6+d*14+"px";r.title=x.p;
+    const r=el("div","row"+(x.p===folder&&!review?" on":"")+(done.has(x.p)?" done":"")+(isUp(x.p)?" up":""));r.style.paddingLeft=6+d*14+"px";r.title=x.p;r.oncontextmenu=e=>folderMenu(e,x.p,r);
     const closed=shut.has(x.p),tw=el("span","tw",x.kids.length?(closed?"▸":"▾"):"");
     const tog=()=>{closed?shut.delete(x.p):shut.add(x.p);drawTree()};
     tw.onclick=e=>{if(x.kids.length){e.stopPropagation();tog()}};
@@ -656,6 +660,15 @@ async function choose(){
   try{const r=await post("/api/choose");if(r.root){folder=null;review=false;files=[];$("title").textContent=$("info").textContent="";$("reveal").hidden=true;showGrid(0);await loadTree()}}catch(e){fail(e)}
 }
 function applyPrefs(){document.documentElement.style.setProperty("--cell",prefs.cell+"px");$("size").value=prefs.cell;$("sort").value=prefs.sort}
+let menuPath=null;
+function closeMenu(){$("menu").hidden=true;document.querySelector(".row.ctx")?.classList.remove("ctx")}
+function folderMenu(e,p,r){
+  e.preventDefault();closeMenu();menuPath=p;r.classList.add("ctx");const m=$("menu");m.hidden=false;
+  m.style.left=Math.min(e.clientX,innerWidth-m.offsetWidth-8)+"px";m.style.top=Math.min(e.clientY,innerHeight-m.offsetHeight-8)+"px";
+}
+$("menu").firstChild.onclick=()=>{closeMenu();post("/api/reveal",{path:menuPath}).catch(fail)};
+document.addEventListener("mousedown",e=>{if(!e.target.closest("#menu"))closeMenu()},true);
+$("tree").addEventListener("scroll",closeMenu);addEventListener("blur",closeMenu);addEventListener("resize",closeMenu);
 const savePrefs=()=>post("/api/prefs",prefs).catch(fail);
 $("choose").onclick=choose;$("move").onclick=askMove;$("undo").onclick=doUndo;$("vclose").onclick=()=>closeView();
 $("review").onclick=()=>review?(folder?open_(folder):(review=false,files=[],showGrid(0),drawBar())):openReview();
@@ -671,6 +684,7 @@ addEventListener("keydown",e=>{
   if(b&&(b.classList.contains("tick")||e.key.startsWith("Arrow")))b.blur();
   else if(b&&(e.key===" "||e.key==="Enter"))return;
   const k=e.key;let hit=true;
+  if(!$("menu").hidden){closeMenu();if(k==="Escape")return e.preventDefault()}
   if(k==="m"||k==="M"){e.preventDefault();if(e.repeat||busy)return;if(!sel.size)return toast("Nothing selected yet");if(view){zoomFrom=null;closeView()}return askMove()}
   if(view){
     if(k===" "){if(!e.repeat)toggle([view.ix[view.k]])}

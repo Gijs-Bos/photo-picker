@@ -15,6 +15,7 @@ I wanted to fill a digital photo frame from 10,000+ photos on an external drive.
 - Moves the selected photos from all folders at once. Each photo goes into an `uploads` folder inside its own folder.
 - Shows those `uploads` folders in the list, so you can check what is in them.
 - Can undo moves, also after a restart.
+- Opens any folder in Finder: right-click it in the list.
 
 ![Comparing four photos](docs/compare.png)
 
